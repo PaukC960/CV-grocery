@@ -1,0 +1,5 @@
+.env
+cv-groceries-venv
+__pycache__/
+*.pyc
+test-images/
