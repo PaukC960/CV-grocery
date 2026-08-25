@@ -1,0 +1,21 @@
+apple
+asparagus
+avocado
+bell pepper
+broccoli
+carrot
+cauliflower
+celery
+cucumber
+egg
+eggplant
+garlic
+green onion
+lemon
+lettuce
+onion
+orange
+potato
+squash
+strawberry
+tomato
