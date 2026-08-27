@@ -37,6 +37,44 @@ Hand-labeling thousands of images one-by-one is a bottleneck that will stall thi
 
 This is the key research direction — not incremental tweaks to the current 36-image set.
 
+### How to actually train the COCO-style model, once there's enough data
+
+The labels in `produce/labels/` are already in YOLO `.txt` format (`class_id x_center y_center width height`, normalized 0-1), which [Ultralytics YOLOv8/v9](https://docs.ultralytics.com/) consumes natively — this dataset needs a config file, not a format conversion, to be trainable as-is (on however many images end up in it after the scaling work above).
+
+**1. Install the training framework** (separate from `requirements.txt`, which only covers the VLM baseline — add a `requirements-train.txt` or note this as a separate environment):
+```bash
+pip install ultralytics
+```
+
+**2. Split the dataset and write a `data.yaml`.** YOLO training expects `images/train`, `images/val` (and optionally `images/test`) directories with matching `labels/` subfolders, plus a manifest:
+```yaml
+# produce/data.yaml
+path: produce
+train: images/train
+val: images/val
+names:
+  0: apple
+  1: asparagus
+  # ... one line per class, matching produce/classes.txt order exactly
+```
+A quick 80/20 train/val split script (`glob` the images, shuffle with a fixed seed, copy/symlink into `images/train` and `images/val` plus matching `labels/train`/`labels/val`) is a reasonable next task to add to this repo — none exists yet.
+
+**3. Start from a COCO-pretrained checkpoint — don't train from scratch.** With a dataset this size (even scaled up to a few thousand images), transfer learning from a model already pretrained on COCO's 80 classes gives it a massive head start on "what an object edge/shape looks like" before it ever sees a picture of an apple:
+```bash
+yolo detect train data=produce/data.yaml model=yolov8n.pt epochs=100 imgsz=640 patience=20
+```
+`yolov8n.pt` (nano) is the right starting point for a 21-class, resource-constrained, on-device target — trade up to `yolov8s.pt`/`yolov8m.pt` only if accuracy is the bottleneck and inference speed/size can afford it. `patience=20` enables early stopping so it doesn't overfit the moment val loss plateaus, which matters a lot on a still-small dataset.
+
+**4. Evaluate against the VLM baseline, not just against itself.** Run `yolo val model=runs/detect/train/weights/best.pt data=produce/data.yaml` for standard COCO metrics (mAP50, mAP50-95, per-class precision/recall), but the metric that actually answers "did we match Claude" is: run both `VLM-baseline-test.py` and the trained YOLO model on the *same held-out test set* of photos (never seen by either the training data or as few-shot examples to the VLM) and compare item-detection agreement directly. A model can look good on YOLO's own mAP metric while still under- or over-detecting relative to what the VLM (or a human) would say is actually in the photo — the held-out comparison against the VLM is the real acceptance test for "same level as Claude."
+
+**5. Data augmentation stretches a small dataset further, but isn't a substitute for volume.** Ultralytics' training pipeline applies mosaic augmentation, HSV/brightness jitter, and flips by default — useful once there's a few hundred images per class, but it recombines existing pixels rather than adding new visual information, so it won't rescue a dataset that's still at 36 images. Get the data-scaling work above done first; tune augmentation second.
+
+**6. Export for on-device inference once accuracy is acceptable:**
+```bash
+yolo export model=runs/detect/train/weights/best.pt format=coreml   # iOS
+yolo export model=runs/detect/train/weights/best.pt format=tflite   # Android
+```
+
 ---
 
 ## Setup
