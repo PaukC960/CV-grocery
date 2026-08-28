@@ -1,5 +1,10 @@
 .env
 cv-groceries-venv
+venv/
+.venv/
 __pycache__/
 *.pyc
 test-images/
+
+# macOS
+.DS_Store
